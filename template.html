@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wrapped</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@500;800&display=swap" rel="stylesheet">
+<script src="out/data.js"></script>
+<style>
+  :root {
+    --paper: #ffffff;
+    --ink: #000000;
+    --ink-2: #5b5f66;
+    --rule: #d5d8dd;
+    --empty: #e4e6e9;
+    --public: #1a7f37;
+    --other: #a3a8ae;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #eef0f2; font-family: Archivo, system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .card { width: 1280px; background: var(--paper); display: none; }
+  body[data-view="poster"] #poster, body[data-view="social"] #social { display: block; }
+
+  #poster { padding: 80px 80px 64px; }
+  .who { display: flex; justify-content: space-between; font-size: 22px; color: var(--ink-2); }
+  .who strong { color: var(--ink); font-weight: 650; }
+  h1 { font-size: 66px; line-height: 1.02; font-weight: 800; font-stretch: 112%; letter-spacing: -0.015em; margin-top: 56px; }
+  .lede { font-size: 25px; line-height: 1.45; color: var(--ink-2); max-width: 880px; margin-top: 28px; }
+
+  .graphs { margin-top: 64px; }
+  .graph + .graph { margin-top: 36px; }
+  .graph-label { display: flex; align-items: baseline; gap: 16px; margin-bottom: 14px; }
+  .graph-label b { font-size: 40px; font-weight: 800; font-stretch: 112%; font-variant-numeric: tabular-nums; }
+  .graph-label span { font-size: 21px; color: var(--ink-2); }
+  .swatch { width: 18px; height: 18px; align-self: center; flex: none; }
+  .graph svg { display: block; }
+
+  .pair { display: grid; grid-template-columns: 1fr 1fr; column-gap: 80px; margin-top: 80px; padding-top: 56px; border-top: 1px solid var(--rule); }
+  .pair + .pair { margin-top: 56px; }
+  h2 { font-size: 32px; line-height: 1.15; font-weight: 750; font-stretch: 100%; letter-spacing: -0.01em; }
+  .note { font-size: 20px; line-height: 1.45; color: var(--ink-2); margin-top: 10px; max-width: 500px; }
+  .chart { margin-top: 28px; }
+  svg text { font-family: Archivo, sans-serif; }
+
+  .langs { margin-top: 28px; display: grid; grid-template-columns: 140px 1fr 64px; row-gap: 14px; align-items: center; font-size: 21px; }
+  .langs .pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  .bar { height: 18px; background: var(--ink); border-radius: 0 4px 4px 0; }
+  .bar.other { background: var(--other); }
+
+  .facts { display: grid; row-gap: 30px; }
+  .fact b { display: block; font-size: 46px; line-height: 1; font-weight: 800; font-stretch: 112%; font-variant-numeric: tabular-nums; }
+  .fact span { display: block; font-size: 21px; color: var(--ink-2); margin-top: 8px; }
+
+  footer { display: flex; justify-content: space-between; gap: 40px; margin-top: 72px; padding-top: 24px; border-top: 1px solid var(--rule); font-size: 18px; color: var(--ink-2); }
+  footer strong { color: var(--ink); font-weight: 800; white-space: nowrap; font-family: "JetBrains Mono", monospace; font-size: 17px; }
+
+  #social { height: 640px; padding: 52px 64px 40px; display: none; flex-direction: column; }
+  body[data-view="social"] #social { display: flex; }
+  #social .who { font-size: 19px; }
+  #social h1 { font-size: 46px; margin-top: 20px; }
+  #social .graphs { margin-top: auto; padding-top: 24px; }
+  #social .graph + .graph { margin-top: 18px; }
+  #social .graph-label { margin-bottom: 8px; gap: 12px; }
+  #social .graph-label b { font-size: 26px; }
+  #social .graph-label span { font-size: 17px; }
+  #social .swatch { width: 14px; height: 14px; }
+</style>
+</head>
+<body>
+<section class="card" id="poster"></section>
+<section class="card" id="social"></section>
+<script>
+const D = window.DATA;
+const NS = "http://www.w3.org/2000/svg";
+const num = n => n.toLocaleString("en-US");
+const day = iso => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const pct = x => (x * 100 < 10 ? (x * 100).toFixed(1) : Math.round(x * 100)) + "%";
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function el(tag, attrs = {}, text) {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// One contribution graph. Square size, not shade, carries the count, so black
+// redaction blocks and green public cells share a single scale.
+function grid({ pitch, mode, axis }) {
+  const first = new Date(D.days[0].date + "T00:00:00Z");
+  const offset = first.getUTCDay();
+  const cols = Math.ceil((D.days.length + offset) / 7);
+  const max = Math.max(...D.days.map(d => d.total));
+  const big = pitch - 3, small = 4;
+  const size = c => c > 0 ? small + (big - small) * Math.sqrt(c / max) : 0;
+  const height = pitch * 7 + (axis ? 30 : 0);
+  const svg = el("svg", { width: cols * pitch, height, viewBox: `0 0 ${cols * pitch} ${height}` });
+  D.days.forEach((d, i) => {
+    const col = Math.floor((i + offset) / 7), row = (i + offset) % 7;
+    const cx = col * pitch + pitch / 2, cy = row * pitch + pitch / 2;
+    const square = (s, fill) => svg.append(el("rect", { x: cx - s / 2, y: cy - s / 2, width: s, height: s, fill }));
+    if (axis && d.date.endsWith("-01")) {
+      svg.append(el("text", { x: col * pitch + 2, y: pitch * 7 + 24, "font-size": 17, fill: "var(--ink-2)" }, MONTHS[+d.date.slice(5, 7) - 1]));
+    }
+    const shown = mode === "public" ? d.public : d.total;
+    if (!shown) { square(3, "var(--empty)"); return; }
+    square(size(shown), mode === "public" ? "var(--public)" : "var(--ink)");
+    if (mode === "all" && d.public) square(size(d.public), "var(--public)");
+  });
+  return svg;
+}
+
+function graphs(pitch) {
+  const wrap = document.createElement("div");
+  wrap.className = "graphs";
+  const rows = [
+    ["public", "var(--public)", D.public, "contributions in public repos: the part a public wrapped can describe"],
+    ["all", "var(--ink)", D.total, "contributions in total, private work blacked out"],
+  ];
+  rows.forEach(([mode, color, n, text], i) => {
+    const g = document.createElement("div");
+    g.className = "graph";
+    g.innerHTML = `<div class="graph-label"><i class="swatch" style="background:${color}"></i><b>${num(n)}</b><span>${text}</span></div>`;
+    g.append(grid({ pitch, mode, axis: i === 1 }));
+    wrap.append(g);
+  });
+  return wrap;
+}
+
+// Vertical bars on a shared baseline, 4px rounded ends, selected values labelled.
+function bars(values, { width, height, labels, ticks, annotate }) {
+  const top = 34, bottom = 30, pitch = width / values.length, bw = Math.min(30, pitch - 2);
+  const max = Math.max(...values);
+  const svg = el("svg", { width, height: height + top + bottom, viewBox: `0 0 ${width} ${height + top + bottom}` });
+  const base = top + height;
+  values.forEach((v, i) => {
+    const h = Math.max(v / max * height, v ? 2 : 0), x = i * pitch + (pitch - bw) / 2, r = Math.min(4, bw / 2, h);
+    svg.append(el("path", { d: `M${x},${base} V${base - h + r} Q${x},${base - h} ${x + r},${base - h} H${x + bw - r} Q${x + bw},${base - h} ${x + bw},${base - h + r} V${base} Z`, fill: "var(--ink)" }));
+    if (annotate.includes(i)) svg.append(el("text", { x: x + bw / 2, y: base - h - 10, "text-anchor": "middle", "font-size": 18, "font-weight": 650 }, num(v)));
+    if (ticks.includes(i)) svg.append(el("text", { x: i ? x + bw / 2 : x, y: base + 24, "text-anchor": i ? "middle" : "start", "font-size": 16, fill: "var(--ink-2)" }, labels[i]));
+  });
+  svg.append(el("line", { x1: 0, x2: width, y1: base + 0.5, y2: base + 0.5, stroke: "var(--rule)" }));
+  return svg;
+}
+
+function who() {
+  return `<div class="who"><span><strong>${D.name}</strong> &nbsp;@${D.login}</span><span>${D.year} on GitHub</span></div>`;
+}
+
+const share = D.public / D.total;
+const headline = `${num(D.total)} contributions in ${D.year}.<br>${share < 0.25 ? "Only " : ""}${num(D.public)} of them in public repos.`;
+
+function poster() {
+  const p = document.getElementById("poster");
+  const L = D.local;
+  p.innerHTML = `${who()}<h1>${headline}</h1>
+    <p class="lede">The other ${num(D.private)} went to private repos. My profile shows them as a number with nothing behind it, so a wrapped built from public data can describe ${pct(share)} of my year. This one fills in the rest from my local git history, without naming a single private repo.</p>`;
+  p.append(graphs(21));
+
+  const months = D.months;
+  const peakMonth = months.indexOf(Math.max(...months));
+  const firstActive = months.findIndex(v => v > 0);
+  const factor = Math.round(months[peakMonth] / months[firstActive]);
+  const pair1 = document.createElement("div");
+  pair1.className = "pair";
+  const left = document.createElement("div");
+  left.innerHTML = `<h2>The year sped up</h2><p class="note">${MONTH_NAMES[peakMonth]} alone had ${num(months[peakMonth])} contributions${factor >= 2 ? `, ${factor} times as many as ${MONTH_NAMES[firstActive]}` : ""}.</p>`;
+  const lc = document.createElement("div"); lc.className = "chart";
+  lc.append(bars(months, { width: 520, height: 190, labels: MONTHS, ticks: months.map((_, i) => i), annotate: [firstActive, peakMonth] }));
+  left.append(lc);
+  pair1.append(left);
+
+  if (L) {
+    const peakHour = L.hours.indexOf(Math.max(...L.hours));
+    const right = document.createElement("div");
+    const hh = h => String(h).padStart(2, "0") + ":00";
+    right.innerHTML = `<h2>Busiest hour: ${hh(peakHour)}</h2><p class="note">${num(L.after_midnight)} commits after midnight, the latest at ${L.latest}. Times from ${num(L.commits)} commits in my local git history.</p>`;
+    const rc = document.createElement("div"); rc.className = "chart";
+    rc.append(bars(L.hours, { width: 520, height: 190, labels: L.hours.map((_, i) => hh(i)), ticks: [0, 6, 12, 18], annotate: [peakHour] }));
+    right.append(rc);
+    pair1.append(right);
+  }
+  p.append(pair1);
+
+  const pair2 = document.createElement("div");
+  pair2.className = "pair";
+  if (L) {
+    const langs = L.languages.filter(l => l.name !== "Other");
+    const lead = langs.slice(0, 2).map(l => l.name).join(", then ");
+    const topShare = Math.max(...L.languages.map(l => l.share));
+    const rows = L.languages.map(l => `<span>${l.name}</span><div><div class="bar${l.name === "Other" ? " other" : ""}" style="width:${l.share / topShare * 100}%"></div></div><span class="pct">${pct(l.share)}</span>`).join("");
+    pair2.innerHTML = `<div><h2>Mostly ${lead}</h2><p class="note">Share of changed lines per commit, generated files left out.</p><div class="langs">${rows}</div></div>`;
+  }
+  const wd = D.weekdays;
+  const facts = [
+    [`${D.streak.days} days`, `Longest streak, ${day(D.streak.start)} to ${day(D.streak.end)}`],
+    [num(D.best_day.count), `Contributions on ${day(D.best_day.date)}, the busiest day`],
+    [WEEKDAYS[wd.indexOf(Math.max(...wd))], `Busiest weekday. ${WEEKDAYS[wd.indexOf(Math.min(...wd))]} is the quietest.`],
+  ];
+  if (L) facts.push([num(L.single_commit_repos), "Repos that never got a second commit"]);
+  const fx = document.createElement("div");
+  fx.className = "facts";
+  fx.innerHTML = facts.map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join("");
+  pair2.append(fx);
+  p.append(pair2);
+
+  const f = document.createElement("footer");
+  f.innerHTML = `<span>Unofficial, not affiliated with GitHub. Data as of ${day(D.as_of)}.</span><strong>github.com/JonasHeinzmann-AI/GithubWrapped</strong>`;
+  p.append(f);
+}
+
+function social() {
+  const s = document.getElementById("social");
+  s.innerHTML = `${who()}<h1>${headline}</h1>`;
+  s.append(graphs(19));
+}
+
+document.body.dataset.view = new URLSearchParams(location.search).get("view") || "poster";
+poster();
+social();
+</script>
+</body>
+</html>

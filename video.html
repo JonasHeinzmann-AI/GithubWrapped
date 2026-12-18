@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wrapped video</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@500;800&display=swap" rel="stylesheet">
+<script src="out/data.js"></script>
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; font-family: Archivo, sans-serif; -webkit-font-smoothing: antialiased; color: var(--fg); }
+  .scene { position: absolute; inset: 0; display: none; overflow: hidden; }
+  .scene > * { position: absolute; }
+  .abs { left: 90px; right: 90px; }
+  .w { display: inline-block; white-space: pre; will-change: transform; }
+
+  .lead { font-size: 60px; line-height: 1.15; font-weight: 620; letter-spacing: -0.01em; }
+  .dim { opacity: 0.72; }
+  .big { font-size: 96px; line-height: 1; font-weight: 820; font-stretch: 104%; letter-spacing: -0.02em; }
+  .mega { font-size: 190px; line-height: 0.92; font-weight: 870; font-stretch: 108%; letter-spacing: -0.035em; }
+  .huge { font-size: 340px; line-height: 0.85; font-weight: 870; font-stretch: 75%; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+
+  #progress { position: absolute; top: 56px; left: 40px; right: 40px; display: flex; gap: 10px; z-index: 5; }
+  #progress i { flex: 1; height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--fg) 28%, transparent); }
+  #progress b { display: block; height: 100%; width: 0; background: var(--fg); }
+  #handle { position: absolute; top: 92px; left: 40px; right: 40px; display: flex; justify-content: space-between; font-size: 30px; font-weight: 620; z-index: 5; }
+  #wipe { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
+  #wipe i { position: absolute; left: 0; width: 1080px; height: 161px; background: #000; transform: translateX(-1100px); }
+
+  .shape { border-radius: 22px; }
+  .avatar { border-radius: 40px; object-fit: cover; }
+  .cal, .months, .hours { overflow: visible; }
+  .cells { display: grid; gap: 5px; }
+  .cells i { display: block; border-radius: 5px; }
+  .redact { left: 90px; font-size: 136px; line-height: 1; font-weight: 870; letter-spacing: -0.03em; }
+  .redact i { position: absolute; inset: -10px -18px; background: #fff; transform-origin: right center; }
+  .moon { width: 230px; height: 230px; border-radius: 50%; background: #ffd84a; overflow: hidden; }
+  .moon i { position: absolute; width: 230px; height: 230px; border-radius: 50%; background: #0e1446; left: 72px; top: -46px; }
+  .star { background: #fff; }
+  .stack { display: flex; height: 110px; border-radius: 14px; overflow: hidden; }
+  .stack i { display: block; height: 100%; }
+  .rows div { display: flex; align-items: center; gap: 24px; height: 86px; border-top: 3px solid rgba(0,0,0,0.85); font-size: 54px; font-weight: 720; }
+  .rows div:last-child { border-bottom: 3px solid rgba(0,0,0,0.85); }
+  .rows s { width: 34px; height: 34px; border-radius: 7px; border: 3px solid #000; flex: none; }
+  .rows span { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .square { background: #000; border-radius: 48px; display: flex; align-items: center; justify-content: center; color: #fff; }
+  .square span { font-size: 260px; font-weight: 870; font-stretch: 75%; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .wall { left: -60px; top: 0; font-size: 66px; line-height: 1.25; font-weight: 760; color: #1b1b1b; white-space: pre; }
+  .name { font-size: 66px; line-height: 1; font-weight: 850; letter-spacing: -0.02em; }
+  .sub { font-size: 40px; font-weight: 600; opacity: 0.8; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; row-gap: 56px; }
+  .stats label { display: block; font-size: 34px; font-weight: 600; opacity: 0.78; }
+  .stats b { display: block; font-size: 88px; line-height: 1.05; font-weight: 870; font-stretch: 84%; letter-spacing: -0.02em; margin-top: 6px; }
+  .foot { font-size: 44px; line-height: 1.3; font-weight: 620; }
+  .foot b { display: block; font-size: 36px; font-weight: 800; margin-top: 6px; }
+  /* Logins and URLs are set in a face where I and l differ, so "AI" is not read as "Al". */
+  .foot b, #handle span:first-child { font-family: "JetBrains Mono", monospace; letter-spacing: -0.02em; }
+  #handle span:first-child { font-size: 27px; font-weight: 500; }
+  .paper { overflow: visible; }
+  .typed { display: grid; gap: 5px; grid-template-columns: repeat(25, 31px); }
+  .typed i { display: block; width: 31px; height: 31px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="progress"></div>
+  <div id="handle"><span></span><span></span></div>
+  <div id="wipe"></div>
+</div>
+<script>
+const D = window.DATA, L = D.local;
+const REPO = "github.com/JonasHeinzmann-AI/GithubWrapped";
+const FIRST = D.name.split(" ")[0];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+const num = n => Math.round(n).toLocaleString("en-US");
+const pct = x => (x * 100 < 10 ? (x * 100).toFixed(1) : (x * 100 > 90 ? (x * 100).toFixed(1) : Math.round(x * 100))) + "%";
+const utc = iso => new Date(iso + "T00:00:00Z");
+const short = iso => utc(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const weekday = iso => utc(iso).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+const argmax = a => a.indexOf(Math.max(...a));
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = {
+  out: x => 1 - (1 - x) ** 3,
+  expo: x => x >= 1 ? 1 : 1 - 2 ** (-10 * x),
+  back: x => { const c = 1.9; return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2; },
+  inOut: x => x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2,
+};
+const at = (lt, start, dur, fn = ease.out) => fn(clamp((lt - start) / dur));
+function rng(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const words = s => s.split(" ").map(w => w === "/" ? "<br>" : `<span class="w">${w} </span>`).join("");
+
+function rise(el, lt, start, dist = 90, dur = 0.55) {
+  const k = at(lt, start, dur);
+  el.style.opacity = clamp(k * 1.8);
+  el.style.transform = `translateY(${(1 - k) * dist}px)`;
+}
+const riseAll = (nodes, lt, start, stagger = 0.08, dist = 90) => nodes.forEach((n, i) => rise(n, lt, start + i * stagger, dist));
+function pop(el, lt, start, dur = 0.6, extra = "") {
+  const k = at(lt, start, dur, ease.back);
+  el.style.opacity = clamp((lt - start) / 0.12);
+  el.style.transform = `${extra} scale(${Math.max(0, k)})`;
+}
+function barPath(x, w, h, base, r) {
+  r = Math.min(r, w / 2, h);
+  if (h <= 0) return "";
+  return `M${x},${base} V${base - h + r} Q${x},${base - h} ${x + r},${base - h} H${x + w - r} Q${x + w},${base - h} ${x + w},${base - h + r} V${base} Z`;
+}
+const svgEl = (tag, attrs) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+
+const months = D.months, peakM = argmax(months), firstM = months.findIndex(v => v > 0);
+const factor = Math.round(months[peakM] / Math.max(1, months[firstM]));
+const spedUp = factor >= 2 && peakM > firstM;
+const peakH = L ? argmax(L.hours) : 0;
+const busiestWd = argmax(D.weekdays);
+const perDay = Math.round(D.total / D.elapsed_days);
+const langs = L ? L.languages : [];
+const privateShare = D.private / Math.max(1, D.total);
+const greenCells = Math.max(1, Math.round(400 * D.public / Math.max(1, D.total)));
+
+// Fun-fact physics: 50 lines of code per printed A4 page, 0.1 mm per sheet of
+// office paper, 297 mm per page laid end to end, 35 characters per line of
+// code, 5 characters per word, 60 words a minute.
+const LINES = L ? L.lines_added : 0;
+const PAGES = LINES / 50;
+const STACK_M = PAGES * 0.0001;
+const ROAD_M = PAGES * 0.297;
+const TYPING_DAYS = LINES * 35 / 5 / 60 / 60 / 24;
+const LANDMARKS = [
+  [0.1, "Taller than a coffee mug."],
+  [0.9, "Taller than a kitchen counter."],
+  [1.8, "Taller than most people."],
+  [2.4, "It would go through the ceiling."],
+  [4.4, "Taller than a double-decker bus."],
+  [5.5, "Taller than a giraffe."],
+  [10, "Taller than a three-storey house."],
+  [93, "Taller than the Statue of Liberty."],
+  [135, "Taller than the London Eye."],
+  [330, "Taller than the Eiffel Tower."],
+  [828, "Taller than the Burj Khalifa."],
+  [8849, "Higher than Mount Everest."],
+];
+const landmark = (LANDMARKS.filter(([m]) => STACK_M >= m).pop() || [0, "Not quite a coffee mug yet."])[1];
+const meters = m => m < 10 ? `${m.toFixed(1)} m` : m < 1000 ? `${num(m)} m` : `${(m / 1000).toFixed(1)} km`;
+const roundTicks = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+
+const SHAPES = [
+  { x: 720, y: 250, s: 240, c: "#d7ff3a", r: 12, spin: 14, v: 18 },
+  { x: 905, y: 590, s: 110, c: "#ff4d8d", r: -8, spin: -22, v: 30 },
+  { x: 600, y: 1440, s: 280, c: "#ff7a1a", r: 20, spin: 10, v: 14 },
+  { x: 130, y: 1560, s: 150, c: "#00d1b2", r: -15, spin: -16, v: 26 },
+  { x: 940, y: 1190, s: 90, c: "#ffffff", r: 30, spin: 30, v: 34 },
+  { x: 420, y: 1720, s: 80, c: "#d7ff3a", r: 5, spin: -28, v: 22 },
+  { x: 930, y: 1650, s: 170, c: "#ff4d8d", r: -25, spin: 12, v: 16 },
+];
+
+const ALL_SCENES = [
+  {
+    id: "intro", dur: 5.5, bg: "#2f2bff", fg: "#ffffff",
+    html: () => `
+      ${SHAPES.map(s => `<i class="shape" style="left:${s.x}px;top:${s.y}px;width:${s.s}px;height:${s.s}px;background:${s.c}"></i>`).join("")}
+      <img class="avatar" src="${D.avatar}" style="left:90px;top:330px;width:300px;height:300px">
+      <div class="abs mega" style="top:730px">${words(`Hey / ${FIRST}.`)}</div>
+      <div class="abs lead" style="top:1150px">${words(`This is your ${D.year} / on GitHub.`)}</div>`,
+    update(lt) {
+      this.$$(".shape").forEach((el, i) => {
+        const s = SHAPES[i], k = at(lt, 0.05 + i * 0.07, 0.7, ease.back);
+        el.style.transform = `translateY(${-lt * s.v}px) rotate(${s.r + lt * s.spin}deg) scale(${Math.max(0, k)})`;
+      });
+      pop(this.$(".avatar"), lt, 0.2, 0.6, `rotate(${(1 - at(lt, 0.2, 0.8)) * -12}deg)`);
+      riseAll(this.$$(".mega .w"), lt, 0.6, 0.16, 130);
+      riseAll(this.$$(".lead .w"), lt, 1.4, 0.06);
+    },
+  },
+  {
+    id: "total", dur: 7, bg: "#d7ff3a", fg: "#000000",
+    html: () => `
+      <div class="abs lead" style="top:300px">${words("This year you made")}</div>
+      <div class="abs huge cnt" style="top:400px">0</div>
+      <div class="abs big" style="top:730px">${words("contributions.")}</div>
+      <svg class="cal" style="left:90px;top:930px" width="901" height="119"></svg>
+      <div class="abs lead" style="top:1180px">${words(`That's about ${perDay} a day, / on average.`)}</div>`,
+    init() {
+      const svg = this.$(".cal"), pitch = 17, max = Math.max(...D.days.map(d => d.total));
+      const offset = utc(D.days[0].date).getUTCDay();
+      this.cells = [];
+      D.days.forEach((d, i) => {
+        const col = Math.floor((i + offset) / 7), row = (i + offset) % 7;
+        const s = d.total ? 4 + 10 * Math.sqrt(d.total / max) : 3;
+        const cx = col * pitch + pitch / 2, cy = row * pitch + pitch / 2;
+        const r = svgEl("rect", { x: cx - s / 2, y: cy - s / 2, width: s, height: s, fill: d.total ? "#000" : "rgba(0,0,0,0.18)" });
+        svg.append(r);
+        this.cells.push({ r, col, cx, cy });
+      });
+    },
+    update(lt) {
+      riseAll(this.$$(".lead .w"), lt, 0.1, 0.06);
+      const k = at(lt, 0.4, 1.7, ease.expo), cnt = this.$(".cnt");
+      cnt.textContent = num(D.total * k);
+      cnt.style.fontStretch = `${62 + 20 * k}%`;
+      cnt.style.opacity = clamp((lt - 0.4) / 0.1);
+      riseAll(this.$$(".big .w"), lt, 1.5);
+      for (const c of this.cells) {
+        const s = at(lt, 1.0 + c.col * 0.022, 0.3, ease.back);
+        c.r.setAttribute("transform", `translate(${c.cx} ${c.cy}) scale(${Math.max(0, s)}) translate(${-c.cx} ${-c.cy})`);
+      }
+      riseAll(this.$$(".abs.lead:last-child .w"), lt, 2.5, 0.06);
+    },
+  },
+  {
+    id: "public", dur: 7.5, bg: "#ffffff", fg: "#000000", when: () => privateShare > 0.25,
+    html: () => `
+      <div class="abs lead top" style="top:250px">${words("But your public profile / only knows the story / behind")}</div>
+      <div class="abs huge cnt" style="top:470px;color:#1a7f37">0</div>
+      <div class="abs big" style="top:780px">${words("of them.")}</div>
+      <div class="cells" style="left:90px;top:950px;grid-template-columns:repeat(25,31px)"></div>
+      <div class="abs lead bottom" style="top:1570px">${words(`The other ${num(D.private)} / are private.`)}</div>`,
+    init() {
+      const grid = this.$(".cells"), rand = rng(7);
+      const idx = [...Array(400).keys()];
+      for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+      const green = new Set(idx.slice(0, greenCells));
+      this.cells = [];
+      for (let i = 0; i < 400; i++) {
+        const c = document.createElement("i");
+        c.style.width = c.style.height = "31px";
+        grid.append(c);
+        this.cells.push({ c, row: Math.floor(i / 25), green: green.has(i), rank: idx.indexOf(i) - greenCells });
+      }
+    },
+    update(lt) {
+      riseAll(this.$$(".top .w"), lt, 0.1, 0.05);
+      const k = at(lt, 0.8, 0.9, ease.expo), cnt = this.$(".cnt");
+      cnt.textContent = num(D.public * k);
+      pop(cnt, lt, 0.8, 0.5);
+      cnt.style.transformOrigin = "left center";
+      riseAll(this.$$(".big .w"), lt, 1.3);
+      for (const cell of this.cells) {
+        const show = at(lt, 1.5 + cell.row * 0.02, 0.25);
+        let color = "#e6e7e9";
+        if (cell.green && lt > 2.0) color = "#1a7f37";
+        if (!cell.green && lt > 2.3 + cell.rank / 394 * 1.0) color = "#000";
+        cell.c.style.background = color;
+        cell.c.style.opacity = show;
+        cell.c.style.transform = cell.green ? `scale(${1 + 0.35 * Math.sin(clamp((lt - 2.0) / 0.4) * Math.PI)})` : "";
+      }
+      riseAll(this.$$(".bottom .w"), lt, 3.1, 0.06);
+    },
+  },
+  {
+    id: "peek", dur: 5.5, bg: "#000000", fg: "#ffffff", when: () => L && privateShare > 0.25,
+    html: () => `
+      ${["So we read", "your local", "git history."].map((t, i) => `<div class="redact" style="top:${560 + i * 160}px"><span>${t}</span><i></i></div>`).join("")}
+      <div class="abs lead" style="top:1120px">${words(`${num(L.commits)} commits. / Not one repo name / leaves your laptop.`)}</div>`,
+    update(lt) {
+      this.$$(".redact i").forEach((bar, i) => { bar.style.transform = `scaleX(${1 - at(lt, 0.3 + i * 0.3, 0.45, ease.inOut)})`; });
+      riseAll(this.$$(".lead .w"), lt, 1.6, 0.06);
+    },
+  },
+  {
+    id: "sped", dur: 6.5, bg: "#ff4d8d", fg: "#000000",
+    html: () => `
+      <div class="abs mega" style="top:250px;font-size:158px">${words(spedUp ? "Your year / sped up." : "Your year, / month by month.")}</div>
+      <svg class="months" style="left:90px;top:680px" width="900" height="640"></svg>
+      <div class="abs lead" style="top:1400px">${words(spedUp ? `${MONTH_NAMES[peakM]} alone was` : "Your biggest month:")}</div>
+      <div class="abs big" style="top:1480px">${words(spedUp ? `${factor}× ${MONTH_NAMES[firstM]}.` : `${MONTH_NAMES[peakM]}.`)}</div>`,
+    init() {
+      const svg = this.$(".months"), pitch = 75, bw = 56, base = 580;
+      this.bars = months.map((v, i) => {
+        const x = i * pitch + (pitch - bw) / 2;
+        const p = svgEl("path", { fill: i === peakM ? "#fff" : "#000" });
+        svg.append(p);
+        svg.append(svgEl("text", { x: x + bw / 2, y: base + 50, "text-anchor": "middle", "font-size": 30, "font-weight": 650 }));
+        svg.lastChild.textContent = MONTHS[i];
+        let label = null;
+        if (i === peakM || i === firstM) {
+          label = svgEl("text", { x: x + bw / 2, "text-anchor": "middle", "font-size": 40, "font-weight": 820 });
+          label.textContent = num(v);
+          svg.append(label);
+        }
+        return { p, x, bw, base, h: v / months[peakM] * 470, label };
+      });
+    },
+    update(lt) {
+      riseAll(this.$$(".mega .w"), lt, 0.1, 0.14, 130);
+      this.bars.forEach((b, i) => {
+        const k = at(lt, 0.7 + i * 0.09, 0.55, ease.back);
+        const h = Math.max(0, b.h * k);
+        b.p.setAttribute("d", barPath(b.x, b.bw, h, b.base, 10));
+        if (b.label) { b.label.setAttribute("y", b.base - h - 16); b.label.style.opacity = clamp((lt - 1.2 - i * 0.09) / 0.2); }
+      });
+      riseAll(this.$$(".lead .w"), lt, 2.3, 0.06);
+      riseAll(this.$$(".big .w"), lt, 2.6, 0.1);
+    },
+  },
+  {
+    id: "night", dur: 7.5, bg: "#0e1446", fg: "#ffffff", when: () => !!L,
+    html: () => {
+      const rand = rng(3);
+      const stars = Array.from({ length: 46 }, () => {
+        const s = 4 + Math.floor(rand() * 7);
+        return `<i class="star" style="left:${Math.floor(rand() * 1060)}px;top:${150 + Math.floor(rand() * 1700)}px;width:${s}px;height:${s}px" data-p="${rand() * 6}" data-v="${2 + rand() * 4}"></i>`;
+      }).join("");
+      return `${stars}
+        <div class="moon" style="left:760px;top:220px"><i></i></div>
+        <div class="abs lead first" style="top:500px">${words("Your busiest hour was")}</div>
+        <div class="abs huge cnt" style="top:600px">00:00</div>
+        <svg class="hours" style="left:90px;top:960px" width="900" height="330"></svg>
+        <div class="abs lead after" style="top:1360px">${words(`${num(L.after_midnight)} commits / after midnight.`)}</div>
+        <div class="abs lead dim late" style="top:1530px">${words(`Latest one: ${L.latest}. / Go to bed.`)}</div>`;
+    },
+    init() {
+      const svg = this.$(".hours"), pitch = 37.5, bw = 29, base = 270, max = Math.max(...L.hours);
+      this.bars = L.hours.map((v, i) => {
+        const x = i * pitch + (pitch - bw) / 2;
+        const p = svgEl("path", { fill: i === peakH ? "#ffd84a" : "#fff" });
+        svg.append(p);
+        if (i % 6 === 0) {
+          const t = svgEl("text", { x, y: base + 44, "font-size": 28, "font-weight": 620, fill: "#fff" });
+          t.textContent = String(i).padStart(2, "0") + ":00";
+          svg.append(t);
+        }
+        return { p, x, bw, base, h: v / max * 250 };
+      });
+    },
+    update(lt) {
+      this.$$(".star").forEach(s => {
+        s.style.opacity = at(lt, +s.dataset.p / 12, 0.4) * (0.35 + 0.65 * Math.abs(Math.sin(lt * +s.dataset.v + +s.dataset.p)));
+      });
+      const m = at(lt, 0, 1.2);
+      this.$(".moon").style.transform = `translateY(${(1 - m) * 320}px) rotate(${-20 + 20 * m}deg)`;
+      riseAll(this.$$(".first .w"), lt, 0.3, 0.06);
+      const k = at(lt, 0.7, 1.2, ease.out), cnt = this.$(".cnt");
+      cnt.textContent = String(Math.round(peakH * k)).padStart(2, "0") + ":00";
+      cnt.style.opacity = clamp((lt - 0.7) / 0.1);
+      cnt.style.color = k >= 1 ? "#ffd84a" : "#fff";
+      this.bars.forEach((b, i) => b.p.setAttribute("d", barPath(b.x, b.bw, Math.max(0, b.h * at(lt, 1.3 + i * 0.03, 0.45, ease.back)), b.base, 6)));
+      riseAll(this.$$(".after .w"), lt, 2.4, 0.06);
+      riseAll(this.$$(".late .w"), lt, 3.3, 0.06);
+    },
+  },
+  {
+    id: "langs", dur: 6, bg: "#ff7a1a", fg: "#000000", when: () => langs.length > 0,
+    html: () => {
+      const colors = ["#000", "#fff", "rgba(0,0,0,0.5)", "rgba(0,0,0,0.32)", "rgba(0,0,0,0.18)", "rgba(0,0,0,0.07)"];
+      const segs = langs.map((l, i) => `<i style="width:${l.share * 100}%;background:${colors[i]}"></i>`).join("");
+      const rows = langs.map((l, i) => `<div><s style="background:${colors[i]}"></s>${l.name}<span>${pct(l.share)}</span></div>`).join("");
+      return `
+        <div class="abs lead" style="top:270px">${words("You mostly wrote")}</div>
+        <div class="abs mega lang" style="top:370px">${langs[0].name}</div>
+        <div class="stack" style="left:90px;top:650px;width:900px">${segs}</div>
+        <div class="rows" style="left:90px;top:840px;width:900px">${rows}</div>`;
+    },
+    update(lt) {
+      riseAll(this.$$(".lead .w"), lt, 0.15, 0.06);
+      const lang = this.$(".lang"), k = at(lt, 0.5, 0.7, ease.out);
+      lang.style.opacity = clamp((lt - 0.5) / 0.1);
+      lang.style.fontStretch = `${62 + 20 * k}%`;
+      lang.style.transform = `translateX(${(1 - k) * -60}px)`;
+      this.$(".stack").style.clipPath = `inset(0 ${100 - 100 * at(lt, 1.1, 1.0, ease.inOut)}% 0 0 round 14px)`;
+      riseAll(this.$$(".rows div"), lt, 1.6, 0.11, 60);
+    },
+  },
+  {
+    id: "paper", dur: 7.5, bg: "#ffd84a", fg: "#000000", when: () => LINES >= 1000,
+    html: () => `
+      <div class="abs lead first" style="top:250px">${words(`Print your ${num(LINES)} lines / of code on A4 paper / and the stack is`)}</div>
+      <div class="abs huge cnt" style="top:480px">0 m</div>
+      <div class="abs lead cmp" style="top:790px">${words(`${landmark} / End to end: ${meters(ROAD_M)} of paper.`)}</div>
+      <svg class="paper" style="left:0;top:1000px" width="1080" height="720">
+        <defs><pattern id="sheets" width="12" height="9" patternUnits="userSpaceOnUse"><rect width="12" height="9" fill="#fff"/><line x1="0" y1="8.2" x2="12" y2="8.2" stroke="#d8cfa8" stroke-width="1.6"/></pattern></defs>
+        <g class="ruler"></g>
+        <rect class="pile" x="370" width="330" fill="url(#sheets)" stroke="#000" stroke-width="4" rx="3"/>
+        <rect class="loose" width="330" height="9" fill="#fff" stroke="#000" stroke-width="3" rx="2"/>
+        <g class="person" fill="#000">
+          <circle cx="0" cy="-161" r="13"/>
+          <rect x="-20" y="-145" width="40" height="70" rx="10"/>
+          <rect x="-31" y="-143" width="9" height="60" rx="4.5"/><rect x="22" y="-143" width="9" height="60" rx="4.5"/>
+          <rect x="-19" y="-80" width="17" height="80" rx="6"/><rect x="2" y="-80" width="17" height="80" rx="6"/>
+        </g>
+        <line x1="60" x2="1020" y1="682" y2="682" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+      </svg>`,
+    update(lt) {
+      const floor = 680, room = 640;
+      riseAll(this.$$(".first .w"), lt, 0.1, 0.05);
+      const h = STACK_M * at(lt, 0.9, 2.2, ease.inOut);
+      // The camera pulls back as the stack outgrows the frame, so a person for
+      // scale shrinks from life size to a speck when the stack gets tall.
+      const ppm = room / Math.max(2.1, h * 1.06);
+      const px = h * ppm;
+      const cnt = this.$(".cnt");
+      cnt.textContent = meters(h);
+      cnt.style.opacity = clamp((lt - 0.8) / 0.1);
+      const pile = this.$(".pile");
+      pile.setAttribute("y", floor - px);
+      pile.setAttribute("height", Math.max(0, px));
+      const loose = this.$(".loose");
+      loose.setAttribute("transform", `translate(370 ${floor - px - 10}) rotate(${-3 + 2 * Math.sin(lt * 3)} 165 4)`);
+      loose.style.opacity = px > 12 ? 1 : 0;
+      this.$(".person").setAttribute("transform", `translate(220 ${floor}) scale(${ppm / 100})`);
+      const span = room / ppm, step = roundTicks.find(s => span / s <= 6) || 10000;
+      const ruler = this.$(".ruler");
+      ruler.replaceChildren();
+      for (let v = step; v * ppm <= room + 1; v += step) {
+        const y = floor - v * ppm;
+        ruler.append(svgEl("line", { x1: 800, x2: 836, y1: y, y2: y, stroke: "#000", "stroke-width": 4 }));
+        const label = svgEl("text", { x: 852, y: y + 11, "font-size": 32, "font-weight": 700 });
+        label.textContent = v < 1000 ? `${v} m` : `${v / 1000} km`;
+        ruler.append(label);
+      }
+      ruler.append(svgEl("line", { x1: 800, x2: 800, y1: floor, y2: floor - room, stroke: "#000", "stroke-width": 4 }));
+      riseAll(this.$$(".cmp .w"), lt, 3.3, 0.05);
+    },
+  },
+  {
+    id: "typing", dur: 7, bg: "#ff5a3c", fg: "#000000", when: () => TYPING_DAYS >= 1,
+    html: () => `
+      <div class="abs lead first" style="top:250px">${words("Typing all of it by hand, / at 60 words a minute, / would take about")}</div>
+      <div class="abs huge cnt" style="top:480px">0</div>
+      <div class="abs big" style="top:790px">${words(Math.round(TYPING_DAYS) === 1 ? "day, nonstop." : "days, nonstop.")}</div>
+      <div class="typed" style="left:90px;top:950px"></div>
+      <div class="abs lead dim last" style="top:1530px">${words(TYPING_DAYS < 365 ? `That's ${pct(TYPING_DAYS / 365)} of the year. / Good thing you had help.` : "That's more than a year. / Good thing you had help.")}</div>`,
+    init() {
+      const grid = this.$(".typed");
+      this.cells = Array.from({ length: 365 }, () => { const c = document.createElement("i"); grid.append(c); return c; });
+    },
+    update(lt) {
+      riseAll(this.$$(".first .w"), lt, 0.1, 0.05);
+      const days = Math.min(365, Math.round(TYPING_DAYS));
+      const k = at(lt, 1.0, 1.8, ease.inOut);
+      const filled = Math.round(days * k);
+      this.cells.forEach((c, i) => {
+        c.style.background = i < filled ? "#000" : "rgba(0,0,0,0.13)";
+        c.style.opacity = at(lt, 0.7 + Math.floor(i / 25) * 0.02, 0.2);
+      });
+      const cnt = this.$(".cnt");
+      cnt.textContent = num(TYPING_DAYS * k);
+      cnt.style.opacity = clamp((lt - 0.9) / 0.1);
+      riseAll(this.$$(".big .w"), lt, 1.2, 0.08);
+      riseAll(this.$$(".last .w"), lt, 3.0, 0.06);
+    },
+  },
+  {
+    id: "streak", dur: 7, bg: "#8a3cff", fg: "#ffffff", when: () => D.streak && D.streak.days >= 2,
+    html: () => `
+      <div class="abs lead first" style="top:260px">${words("Your longest streak")}</div>
+      <div class="abs huge cnt" style="top:350px">0</div>
+      <div class="abs big" style="top:660px">${words("days in a row.")}</div>
+      <svg class="sgrid" style="left:90px;top:830px" width="900" height="660"></svg>
+      <div class="abs lead last" style="top:1500px">${words(`${short(D.streak.start)} to ${short(D.streak.end)}. / Not one day off.`)}</div>`,
+    init() {
+      const n = D.streak.days, offset = utc(D.streak.start).getUTCDay();
+      const cols = Math.ceil((offset + n) / 7), pitch = Math.min(86, 910 / cols), size = pitch - 10;
+      const svg = this.$(".sgrid");
+      this.cells = [];
+      for (let k = 0; k < n; k++) {
+        const col = Math.floor((k + offset) / 7), row = (k + offset) % 7;
+        const r = svgEl("rect", { x: col * pitch, y: row * pitch, width: size, height: size, rx: 12, fill: "rgba(255,255,255,0.16)" });
+        svg.append(r);
+        this.cells.push(r);
+      }
+    },
+    update(lt) {
+      riseAll(this.$$(".first .w"), lt, 0.15, 0.06);
+      const n = this.cells.length, step = 1.5 / n;
+      let filled = 0;
+      this.cells.forEach((r, k) => {
+        const t0 = 0.8 + k * step, on = lt >= t0;
+        if (on) filled++;
+        r.setAttribute("fill", on ? "#d7ff3a" : "rgba(255,255,255,0.16)");
+        r.style.opacity = at(lt, 0.4 + k * 0.006, 0.2);
+      });
+      const cnt = this.$(".cnt");
+      cnt.textContent = filled;
+      cnt.style.opacity = clamp((lt - 0.7) / 0.1);
+      riseAll(this.$$(".big .w"), lt, 0.9, 0.08);
+      riseAll(this.$$(".last .w"), lt, 2.6, 0.06);
+    },
+  },
+  {
+    id: "best", dur: 6, bg: "#00d1b2", fg: "#000000", when: () => D.best_day && D.best_day.count > 0,
+    html: () => `
+      <div class="abs lead first" style="top:260px">${words("Your biggest day")}</div>
+      <div class="abs big" style="top:345px">${words(`${weekday(D.best_day.date)}, / ${short(D.best_day.date)}`)}</div>
+      <div class="square" style="left:270px;top:620px;width:540px;height:540px"><span>0</span></div>
+      <div class="abs lead mid" style="top:1230px">${words("contributions in one day.")}</div>
+      <div class="abs lead dim last" style="top:1380px">${words(`${WEEKDAYS[busiestWd]}s were your busiest / days all year.`)}</div>`,
+    update(lt) {
+      riseAll(this.$$(".first .w"), lt, 0.1, 0.06);
+      riseAll(this.$$(".big .w"), lt, 0.3, 0.1);
+      pop(this.$(".square"), lt, 0.6, 0.8, `rotate(${(1 - at(lt, 0.6, 0.9)) * -25}deg)`);
+      this.$(".square span").textContent = num(D.best_day.count * at(lt, 0.9, 1.1, ease.expo));
+      riseAll(this.$$(".mid .w"), lt, 1.7, 0.06);
+      riseAll(this.$$(".last .w"), lt, 2.4, 0.06);
+    },
+  },
+  {
+    id: "grave", dur: 6, bg: "#000000", fg: "#ffffff", when: () => L && L.single_commit_repos >= 3,
+    html: () => `
+      <div class="wall">${Array.from({ length: 34 }, (_, i) => (i % 2 ? "      " : "") + "Initial commit   Initial commit   Initial commit").join("\n")}</div>
+      <div class="abs huge cnt" style="top:480px">0</div>
+      <div class="abs big" style="top:800px">${words("repos never got / a second commit.")}</div>
+      <div class="abs lead" style="top:1080px">${words("Rest in peace.")}</div>`,
+    update(lt) {
+      const wall = this.$(".wall");
+      wall.style.opacity = at(lt, 0, 0.6);
+      wall.style.transform = `translateY(${-lt * 70}px)`;
+      const k = at(lt, 0.4, 1.2, ease.expo), cnt = this.$(".cnt");
+      cnt.textContent = num(L.single_commit_repos * k);
+      pop(cnt, lt, 0.4, 0.5);
+      cnt.style.transformOrigin = "left center";
+      riseAll(this.$$(".big .w"), lt, 1.2, 0.08);
+      riseAll(this.$$(".lead .w"), lt, 2.4, 0.1);
+    },
+  },
+  {
+    id: "summary", dur: 7.5, bg: "#2f2bff", fg: "#ffffff",
+    html: () => {
+      const stats = [
+        ["Contributions", num(D.total)],
+        privateShare > 0.25 ? ["In private repos", pct(privateShare)] : ["Active days", num(D.active_days)],
+        L && ["Busiest hour", String(peakH).padStart(2, "0") + ":00"],
+        langs.length && ["Top language", langs[0].name],
+        D.streak && ["Longest streak", `${D.streak.days} days`],
+        LINES >= 1000 && ["Lines of code", LINES >= 1e6 ? `${(LINES / 1e6).toFixed(2)}M` : num(LINES)],
+        ["Biggest day", short(D.best_day.date)],
+      ].filter(Boolean).slice(0, 6);
+      return `
+        <i class="shape deco" style="left:820px;top:1560px;width:210px;height:210px;background:#d7ff3a"></i>
+        <i class="shape deco" style="left:690px;top:1740px;width:110px;height:110px;background:#ff4d8d"></i>
+        <img class="avatar" src="${D.avatar}" style="left:90px;top:230px;width:190px;height:190px">
+        <div class="name" style="left:316px;top:262px">${D.name}</div>
+        <div class="sub" style="left:316px;top:346px">${D.year} on GitHub</div>
+        <div class="stats" style="left:90px;top:540px;width:900px">${stats.map(([l, v]) => `<div><label>${l}</label><b>${v}</b></div>`).join("")}</div>
+        <div class="foot" style="left:90px;top:1340px">Want yours?<b>${REPO}</b></div>`;
+    },
+    update(lt) {
+      pop(this.$(".avatar"), lt, 0.1, 0.5);
+      rise(this.$(".name"), lt, 0.25, 60);
+      rise(this.$(".sub"), lt, 0.35, 60);
+      riseAll(this.$$(".stats > div"), lt, 0.6, 0.12, 70);
+      rise(this.$(".foot"), lt, 1.6, 60);
+      this.$$(".deco").forEach((el, i) => pop(el, lt, 1.8 + i * 0.15, 0.6, `rotate(${(i ? -14 : 12) + lt * (i ? -8 : 6)}deg)`));
+    },
+  },
+];
+// A scene whose data this person does not have is left out, not shown empty.
+const scenes = ALL_SCENES.filter(s => !s.when || s.when());
+
+const stage = document.getElementById("stage");
+let start = 0;
+for (const s of scenes) {
+  s.start = start;
+  start += s.dur;
+  s.el = document.createElement("section");
+  s.el.className = "scene";
+  s.el.style.background = s.bg;
+  s.el.style.color = s.fg;
+  s.el.innerHTML = s.html();
+  s.$ = sel => s.el.querySelector(sel);
+  s.$$ = sel => [...s.el.querySelectorAll(sel)];
+  stage.insertBefore(s.el, document.getElementById("progress"));
+  s.init?.();
+}
+const DURATION = start;
+document.getElementById("progress").innerHTML = scenes.map(() => "<i><b></b></i>").join("");
+const fills = [...document.querySelectorAll("#progress b")];
+const [handleL, handleR] = document.querySelectorAll("#handle span");
+handleL.textContent = "@" + D.login;
+handleR.textContent = String(D.year);
+const wipe = document.getElementById("wipe");
+wipe.innerHTML = Array.from({ length: 12 }, (_, k) => `<i style="top:${k * 160}px"></i>`).join("");
+const wipeBars = [...wipe.children];
+
+// Bars cover the frame just before each cut and clear just after it, so the
+// scene switch itself is never visible.
+function drawWipe(t) {
+  const b = scenes.slice(1).map(s => s.start).find(b => Math.abs(t - b) < 0.45);
+  wipeBars.forEach((bar, k) => {
+    if (b === undefined) { bar.style.transform = "translateX(-1100px)"; return; }
+    const enter = at(t, b - 0.32 + k * 0.01, 0.18, ease.inOut);
+    const exit = at(t, b + 0.03 + k * 0.01, 0.22, ease.inOut);
+    bar.style.transform = `translateX(${-1100 + 1100 * enter + 1100 * exit}px)`;
+  });
+}
+
+function seek(t) {
+  let i = scenes.findIndex(s => t < s.start + s.dur);
+  if (i < 0) i = scenes.length - 1;
+  scenes.forEach((s, j) => { s.el.style.display = j === i ? "block" : "none"; });
+  const s = scenes[i];
+  stage.style.setProperty("--fg", s.fg);
+  s.update(t - s.start);
+  // A slow push-in keeps a finished card alive while it is being read.
+  s.el.style.transform = `scale(${1 + 0.03 * clamp((t - s.start) / s.dur)})`;
+  fills.forEach((f, j) => { f.style.width = j < i ? "100%" : j > i ? "0%" : `${clamp((t - s.start) / s.dur) * 100}%`; });
+  drawWipe(t);
+}
+
+window.TIMELINE = scenes.map(s => ({ id: s.id, start: s.start, dur: s.dur }));
+window.DURATION = DURATION;
+window.seek = seek;
+window.ready = Promise.all([
+  document.fonts.load("870 100px Archivo"),
+  document.fonts.load("620 100px Archivo"),
+  document.fonts.load('500 30px "JetBrains Mono"'),
+  document.fonts.load('800 36px "JetBrains Mono"'),
+  ...[...document.images].map(img => img.decode().catch(() => {})),
+]).then(() => document.fonts.ready).then(() => { seek(0); return DURATION; });
+
+// Opened directly in a browser, the page plays itself in real time.
+if (!navigator.webdriver) {
+  const t0 = performance.now();
+  const tick = () => { seek(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(tick); };
+  window.ready.then(() => requestAnimationFrame(tick));
+}
+</script>
+</body>
+</html>

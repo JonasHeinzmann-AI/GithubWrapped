@@ -1,0 +1,4 @@
+__pycache__/
+.playwright-mcp/
+# Your own results stay on your machine. The example in docs/ is committed on purpose.
+out/
